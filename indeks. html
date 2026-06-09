@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visual Integration Calculator</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 5px;
+        }
+        p.subtitle {
+            color: #7f8c8d;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            max-width: 1100px;
+            width: 100%;
+            justify-content: center;
+        }
+        .control-panel {
+            background: white;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            flex: 1;
+            min-width: 300px;
+            max-width: 400px;
+        }
+        .graph-panel {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            flex: 2;
+            min-width: 400px;
+            position: relative;
+        }
+        .input-group {
+            margin-bottom: 18px;
+        }
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #34495e;
+        }
+        input[type="text"], input[type="number"], select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: #3498db;
+        }
+        .results {
+            margin-top: 25px;
+            padding-top: 15px;
+            border-top: 2px solid #ecf0f1;
+        }
+        .result-item {
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+        .result-value {
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .error {
+            color: #e74c3c;
+            font-size: 14px;
+            margin-top: 5px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Visual Integration Calculator</h1>
+    <p class="subtitle">Riemann Sum Approximation & Definite Integral Grapher</p>
+
+    <div class="container">
+        <div class="control-panel">
+            <div class="input-group">
+                <label for="functionInput">Function f(x):</label>
+                <input type="text" id="functionInput" value="x^2 - 2x + 1" placeholder="e.g., sin(x), x^2, exp(x)">
+                <div id="errorMsg" class="error">Invalid math expression.</div>
+            </div>
+
+            <div style="display: flex; gap: 15px;">
+                <div class="input-group" style="flex: 1;">
+                    <label for="lowerBound">Lower Bound (a):</label>
+                    <input type="number" id="lowerBound" value="0" step="any">
+                </div>
+                <div class="input-group" style="flex: 1;">
+                    <label for="upperBound">Upper Bound (b):</label>
+                    <input type="number" id="upperBound" value="3" step="any">
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label for="intervals">Number of Intervals (n): <span id="nVal">10</span></label>
+                <input type="range" id="intervals" min="1" max="100" value="10" style="width:100%;">
+            </div>
+
+            <div class="input-group">
+                <label for="riemannType">Riemann Sum Type:</label>
+                <select id="riemannType">
+                    <option value="left">Left Riemann Sum</option>
+                    <option value="right">Right Riemann Sum</option>
+                    <option value="midpoint" selected>Midpoint Riemann Sum</option>
+                </select>
+            </div>
+
+            <div class="results">
+                <div class="result-item">
+                    Approximate Area: <span id="approxArea" class="result-value">0</span>
+                </div>
+                <div class="result-item" style="font-size: 15px; color: #7f8c8d;">
+                    Δx (Width): <span id="deltaX" style="font-weight: bold;">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="graph-panel">
+            <canvas id="myChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const functionInput = document.getElementById('functionInput');
+        const lowerBoundInput = document.getElementById('lowerBound');
+        const upperBoundInput = document.getElementById('upperBound');
+        const intervalsInput = document.getElementById('intervals');
+        const nValLabel = document.getElementById('nVal');
+        const riemannTypeSelect = document.getElementById('riemannType');
+        const approxAreaOutput = document.getElementById('approxArea');
+        const deltaXOutput = document.getElementById('deltaX');
+        const errorMsg = document.getElementById('errorMsg');
+
+        let chart;
+
+        // Initialize Chart.js Instance
+        function initChart() {
+            const ctx = document.getElementById('myChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [
+                        {
+                            label: 'f(x)',
+                            data: [],
+                            borderColor: '#3498db',
+                            borderWidth: 2.5,
+                            pointRadius: 0,
+                            fill: false,
+                            order: 1
+                        },
+                        {
+                            label: 'Riemann Rectangles',
+                            data: [],
+                            backgroundColor: 'rgba(46, 204, 113, 0.35)',
+                            borderColor: 'rgba(46, 204, 113, 0.7)',
+                            borderWidth: 1,
+                            type: 'bar',
+                            barPercentage: 1.0,
+                            categoryPercentage: 1.0,
+                            order: 2
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            position: 'bottom',
+                            title: { display: true, text: 'x' }
+                        },
+                        y: {
+                            title: { display: true, text: 'y' }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: true, position: 'top' },
+                        tooltip: { enabled: true }
+                    }
+                }
+            });
+        }
+
+        // Calculate and Draw Logic
+        function updateCalculator() {
+            errorMsg.style.display = 'none';
+            const exprString = functionInput.value;
+            const a = parseFloat(lowerBoundInput.value);
+            const b = parseFloat(upperBoundInput.value);
+            const n = parseInt(intervalsInput.value);
+            const method = riemannTypeSelect.value;
+            
+            nValLabel.innerText = n;
+
+            if (isNaN(a) || isNaN(b) || n <= 0) return;
+
+            try {
+                // Compile the math expression using math.js safely
+                const expr = math.compile(exprString);
+                
+                const f = (x) => {
+                    const result = expr.evaluate({ x: x });
+                    if (typeof result === 'object' && result.isComplex) return result.re; // fallback
+                    return result;
+                };
+
+                // 1. Generate accurate continuous line data for f(x)
+                const lineData = [];
+                // Padding around the window dynamically
+                const pad = Math.abs(b - a) * 0.4 || 2; 
+                const startX = a - pad;
+                const endX = b + pad;
+                const steps = 200;
+                const stepSize = (endX - startX) / steps;
+
+                for (let i = 0; i <= steps; i++) {
+                    const currentX = startX + i * stepSize;
+                    const currentY = f(currentX);
+                    if (!isNaN(currentY) && isFinite(currentY)) {
+                        lineData.push({ x: currentX, y: currentY });
+                    }
+                }
+
+                // 2. Riemann Sum Calculation & Rectangle Generation
+                const dx = (b - a) / n;
+                deltaXOutput.innerText = dx.toFixed(4);
+                
+                let totalArea = 0;
+                const rectangleData = [];
+
+                for (let i = 0; i < n; i++) {
+                    const xLeft = a + i * dx;
+                    const xRight = xLeft + dx;
+                    let xEval;
+
+                    // Evaluate based on chosen method
+                    if (method === 'left') xEval = xLeft;
+                    else if (method === 'right') xEval = xRight;
+                    else xEval = xLeft + dx / 2; // midpoint
+
+                    const yVal = f(xEval);
+                    totalArea += yVal * dx;
+
+                    // Chart.js bar hack mapping continuous scales:
+                    // We place the bar marker at the mid-point of the interval
+                    const barCenter = xLeft + dx / 2;
+                    rectangleData.push({ x: barCenter, y: yVal });
+                }
+
+                approxAreaOutput.innerText = totalArea.toFixed(5);
+
+                // Update Chart config dynamically
+                chart.data.datasets[0].data = lineData;
+                chart.data.datasets[1].data = rectangleData;
+                
+                // Adjust bar thickness programmatically to snap perfectly to graph scale
+                chart.options.scales.x.min = startX;
+                chart.options.scales.x.max = endX;
+                
+                // Set custom bar layout options via pixel parsing hack for continuous variables
+                chart.data.datasets[1].barThickness = 'flex'; 
+                
+                chart.update();
+
+            } catch (err) {
+                console.error(err);
+                errorMsg.style.display = 'block';
+            }
+        }
+
+        // Setup Event Listeners
+        window.onload = () => {
+            initChart();
+            updateCalculator();
+            
+            // Re-render when any input mutations occur
+            functionInput.addEventListener('input', updateCalculator);
+            lowerBoundInput.addEventListener('input', updateCalculator);
+            upperBoundInput.addEventListener('input', updateCalculator);
+            intervalsInput.addEventListener('input', updateCalculator);
+            riemannTypeSelect.addEventListener('change', updateCalculator);
+        };
+    </script>
+</body>
+</html>
